@@ -1,213 +1,322 @@
-# Morrow Plots MAG analysis
+# Morrow Plots Metagenomics Pipeline
 
-Analysis scripts for the revised Morrow Plots metagenome-assembled genome (MAG) dataset. The revised workflow is in [`scripts/`](scripts/). It covers corrected binning, quality filtering, dereplication, sample-level mapping, taxonomy, functional annotation, and manuscript tables and figures.
+Scripts accompanying the manuscript:
 
-## MAG sets used in the revision
+> **Metagenome-Assembled Genomes from the Historic Morrow Plots Reveal Management-Associated Dominance of Archaeal Ammonia Oxidizers**
+>
+> Viet D. Nguyen, Chushu Gao, Cory Gardner, Zhine Wang, Andrew J. Margenot, Laibin Huang\*, and Tae-Hyuk Ahn\*
 
-| Stage | Genomes | Use |
-|---|---:|---|
-| Refined bins across 12 co-assemblies | 252 | Bin inventory, quality assessment, taxonomy and RNA assessment |
-| CheckM completeness **>70%** and contamination **<10%** | 152 | Input to dRep and functional annotation |
-| Representatives at **99% ANI** | 126 | Main nonredundant catalogue and mapping of all 33 samples |
-| Representatives at **95% ANI** | 87 | Additional dereplication comparison and optional functional overview |
-| Figure 3 study MAGs | 25 | ANI99 representatives among the archaeal genomes selected for the figure; shown with six reference genomes |
+## Repository Structure
 
-The 99% and 95% ANI analyses are **independent clustering runs on the same 152 inputs**. They are similarity thresholds, not percentile ranks or disjoint 95–99% and 99–100% bins. A MAG's source-group name describes its co-assembly of origin; it does not imply that the MAG occurs only in that group.
+```
+├── Trimming_QC_scripts/  # Read quality control and trimming
+│   ├── 01_fastqc.sh
+│   └── 02_trim.sh
+├── CoAssembly_Binning_Scripts/  # Co-assembly, binning, mapping, and annotation
+│   ├── 01_make_groups.sh
+│   ├── 02_coassemble.sh
+│   ├── 03_map_and_depth.sh
+│   ├── 04_metabat2.sh
+│   ├── 05_prepare_maxbin2_inputs.py
+│   ├── 06_maxbin2.sh
+│   ├── 07_concoct.sh
+│   ├── 08_prepare_dastool_inputs.py
+│   ├── 09_dastool.sh
+│   ├── 10_prepare_checkm_inputs.py
+│   ├── 11_checkm.sh
+│   ├── 12_prepare_drep_inputs.py
+│   ├── 13_drep.py
+│   ├── 14_export_drep.py
+│   ├── 15_prepare_mapping_inputs.py
+│   ├── 16_build_mapping_reference.py
+│   ├── 17_mapping_index.sh
+│   ├── 18_map_sample_to_catalogue.sh
+│   ├── 19_map_remaining_samples.sh
+│   ├── 20_aggregate_mag_abundance.py
+│   ├── 21_export_mag_sample_coverage.py
+│   ├── 22_kraken2_group.sh
+│   ├── 23_bbmap_group_coverage.sh
+│   ├── 24_download_eggnog_database.sh
+│   ├── 25_download_kofam_database.sh
+│   ├── 26_predict_genes.py
+│   ├── 27_eggnog.sh
+│   ├── 28_kofamscan.sh
+│   └── 29_summarize_kofam.py
+├── Tree_Script/  # Phylogenetic tree construction and gene validation
+│   ├── 01_gtdbtk.sh
+│   ├── 02_build_domain_trees.py
+│   ├── 03_join_domain_trees.py
+│   ├── 04_shorten_tree_labels.py
+│   ├── 05_prepare_amo_candidates.py
+│   ├── 06_attach_candidate_taxonomy.py
+│   ├── 07_extract_nitrification_panel.py
+│   ├── 08_reference_amo_search.py
+│   ├── 09_prepare_aoa_validation.py
+│   ├── 10_align_amoA.py
+│   ├── 11_amoA_iqtree.py
+│   ├── 12_prepare_aoa_heatmap_tree.py
+│   ├── 13_extract_aoa_heatmap_evidence.py
+│   ├── 14_check_aoa_BC_references.py
+│   ├── 15_download_aoa_reference_genomes.py
+│   ├── 16_predict_aoa_reference_genes.py
+│   ├── 17_search_aoa_reference_panel.py
+│   ├── 18_prepare_marker_alignment.py
+│   ├── 19_marker_bootstrap.sh
+│   ├── 20_prepare_aoa_lineage_references.py
+│   ├── 21_align_aoa_lineage_queries.py
+│   └── 22_place_aoa_lineage_queries.py
+├── Figure_Scripts/  # Figure and table generation
+│   ├── 01_catalogue_quality_figures.py
+│   ├── 02_drep_cluster_figures.py
+│   ├── 03_table1.py
+│   ├── 04_figure2b.py
+│   ├── 05_figure2c.py
+│   ├── 06_figure2_itol_annotations.py
+│   ├── 07_mag_catalogue_tables.py
+│   ├── 08_rna_and_catalogue_tables.py
+│   ├── 09_run_rna_and_tables.sh
+│   ├── 10_functional_overview.py
+│   ├── 11_amoA_itol.py
+│   ├── 12_aoa_genome_itol.py
+│   ├── 13_aoa_reference_heatmap.py
+│   ├── 14_prune_figure3.py
+│   ├── 15_export_aoa_lineage_strip.py
+│   ├── 16_figure3_lineage_strip.py
+│   ├── 17_figure3_group_rpkm.py
+│   └── 18_supplementary_kraken_mag_comparison.R
+├── config/                    # Shared paths, MAG sources, and Figure 3 taxa
+├── environments/              # Conda specifications
+├── docs/                      # Coverage and abundance definitions
+└── tests/                     # Small workflow checks
+```
 
-## Working directory and dependencies
+## Prerequisites
 
-Keep the repository separate from the existing study data. Run commands from the study's `Revision` directory and point `CODE` to this checkout:
+
+The pipeline requires the following tools. Version numbers reflect those used in the manuscript; other compatible versions may also work.
+
+| Tool | Version | Purpose |
+|------|---------|---------|
+| [FastQC](https://www.bioinformatics.babraham.ac.uk/projects/fastqc/) | 0.11.5 | Read quality assessment |
+| [Trimmomatic](http://www.usadellab.org/cms/?page=trimmomatic) | 0.36 | Adapter and quality trimming |
+| [MultiQC](https://multiqc.info/) | — | QC report aggregation |
+| [MEGAHIT](https://github.com/voutcn/megahit) | 1.2.9 | Metagenomic co-assembly |
+| [BBMap](https://sourceforge.net/projects/bbmap/) | 39.33 | Read mapping |
+| [samtools](http://www.htslib.org/) | — | BAM sorting and indexing |
+| [MetaBAT2](https://bitbucket.org/berkeleylab/metabat) | 2.12.1 | Genome binning |
+| [MaxBin2](https://sourceforge.net/projects/maxbin2/) | 2.2.7 | Genome binning |
+| [CONCOCT](https://github.com/BinPro/CONCOCT) | 1.1.0 | Genome binning |
+| [DAS Tool](https://github.com/cmks/DAS_Tool) | 1.1.7 | Bin refinement |
+| [CheckM](https://github.com/Ecogenomics/CheckM) | 1.2.5 | Genome quality assessment |
+| [Barrnap](https://github.com/tseemann/barrnap) | 0.9 | rRNA gene prediction |
+| [tRNAscan-SE](http://lowelab.ucsc.edu/tRNAscan-SE/) | 2.0.12 | tRNA gene prediction |
+| [Kraken2](https://github.com/DerrickWood/kraken2) | — | Taxonomic classification |
+| [GTDB-Tk](https://github.com/Ecogenomics/GTDBTk) | 2.5.2 | MAG taxonomy (GTDB r226) |
+| [FastTree](http://www.microbesonline.org/fasttree/) | — | Phylogenetic tree construction |
+| [IQ-TREE](http://www.iqtree.org/) | 2.4.0 (revision) | Maximum-likelihood phylogenetics |
+| [QUAST](https://github.com/ablab/quast) | — | Assembly quality statistics |
+| [seqtk](https://github.com/lh3/seqtk) | — | FASTA/FASTQ manipulation |
+| [seqkit](https://bioinf.shenwei.me/seqkit/) | — | Sequence toolkit |
+| [GNU Parallel](https://www.gnu.org/software/parallel/) | — | Parallel job execution |
+| [R](https://www.r-project.org/) | 4.5.2 | Statistical analysis and visualization |
+| [dRep](https://github.com/MrOlm/drep) | 3.5.0 | Genome dereplication |
+| [fastANI](https://github.com/ParBLiSS/FastANI) | — | Pairwise average nucleotide identity |
+| [Mash](https://github.com/marbl/Mash) | — | Initial genome distance screening |
+| [Bowtie2](https://github.com/BenLangmead/bowtie2) | — | Competitive sample-to-catalogue read mapping |
+| [Prodigal](https://github.com/hyattpd/Prodigal) | 2.6.3 | Protein-coding gene prediction |
+| [eggNOG-mapper](https://github.com/eggnogdb/eggnog-mapper) | 2.1.13 | General functional annotation (database 5.0.2) |
+| [KofamScan](https://github.com/takaram/kofam_scan) | 1.3.0 | KO profile searches (study snapshot: October 2026) |
+| [HMMER](http://hmmer.org/) | — | Profile hidden Markov model searches |
+| [DIAMOND](https://github.com/bbuchfink/diamond) | 2.2.8 | Protein similarity searches |
+| [BLAST+](https://blast.ncbi.nlm.nih.gov/) | — | Targeted reference protein searches |
+| [MAFFT](https://mafft.cbrc.jp/alignment/software/) | 7.526 | Sequence alignment |
+| [RAxML-NG](https://github.com/amkozlov/raxml-ng) | 1.2.2 | Reference-tree model fitting |
+| [EPA-ng](https://github.com/Pbdas/epa-ng) | — | Phylogenetic placement of amoA sequences |
+| [NCBI Datasets](https://www.ncbi.nlm.nih.gov/datasets/docs/v2/) | 18.40.0 | Reference genome download |
+
+R packages: `data.table`, `dplyr`, `stringr`, `ggplot2`, `patchwork`, `scales`, `tibble`
+
+Python packages: `biopython`, `pandas`, `numpy`, `matplotlib`, `openpyxl`, and `requests`. Conda specifications are in `environments/`; a dash indicates that an exact version has not been established here.
+
+## Pipeline Overview
+
+Scripts within each folder are numbered in execution order. The folders have shared dependencies: complete catalogue construction before taxonomy and annotation, and complete the relevant analyses before generating figures. Optional comparison and export steps do not need to be run for every analysis.
+
+Set the working paths before running scripts:
 
 ```bash
 export CODE=/path/to/MorrowPlotsMAGs
 export MORROW_WORKDIR=/path/to/new_data_work/Revision
 export PROJECT_ROOT="$(dirname "$MORROW_WORKDIR")"
 export REVISION_ROOT="$MORROW_WORKDIR"
-cd "$MORROW_WORKDIR"
 export THREADS=8
-export TMPDIR="$MORROW_WORKDIR/tmp"
-export TMP="$TMPDIR" TEMP="$TMPDIR"
-mkdir -p "$TMPDIR"
+cd "$MORROW_WORKDIR"
 ```
 
-Use a compute allocation appropriate to each tool and database. Shell scripts must be run with `bash`, not sourced into the interactive login shell.
+Edit input locations in `config/path_aliases.json` and `config/refined_bin_sources.tsv` to select your analysis outputs. Dated directory names are retained for compatibility with the study files; update their aliases after new runs. Run shell scripts with `bash` and Python scripts in the corresponding environment from `environments/`. The read-QC scripts retain their original `RAW` and `WORK` settings, which should be edited for your installation.
 
-The scripts retain the study's input/output filenames and MAG identifiers. Dated input-directory names can be changed centrally in [`config/path_aliases.json`](config/path_aliases.json). After a new run, update the corresponding directory-name value before starting scripts that consume it. Values are **directory names**, not full paths. An alternative file can be selected with `MORROW_PATH_ALIASES=/absolute/path/to/aliases.json`. Command-line input options take precedence where available. Existing completed output folders are generally protected against overwriting.
+The revised study contains 252 refined bins, 152 quality-eligible MAGs, 126 representatives at 99% ANI and 87 representatives at 95% ANI. Both ANI thresholds are applied independently to the same 152 MAGs. Figure 3 retains 25 study representatives and six reference genomes. A source-group prefix identifies the co-assembly of origin, not exclusive occurrence in that treatment.
 
-Conda specifications are provided in [`environments/`](environments/). They pin versions recorded in the supplied setup scripts where available; they are **not exact environment lock files**. For example:
+---
 
-```bash
-conda env create -p "$MORROW_WORKDIR/envs/morrow_functional" -f "$CODE/environments/functional.yml"
-conda env create -p "$MORROW_WORKDIR/envs/morrow_eggnog" -f "$CODE/environments/eggnog.yml"
-conda env create -p "$MORROW_WORKDIR/envs/morrow_drep" -f "$CODE/environments/drep.yml"
-conda env create -p "$MORROW_WORKDIR/envs/morrow_mapping" -f "$CODE/environments/mapping.yml"
-conda env create -p "$MORROW_WORKDIR/envs/morrow_rna" -f "$CODE/environments/rna.yml"
-conda env create -p "$MORROW_WORKDIR/envs/morrow_placement" -f "$CODE/environments/placement.yml"
-```
+### 1. Trimming and Quality Control (`Trimming_QC_scripts/`)
 
-Reuse existing environments when installed. MetaBAT2, MaxBin2, CONCOCT, DAS Tool, MEGAHIT, read-QC tools and GTDB-Tk require their respective environments. CheckM needs its reference data; GTDB-Tk uses **GTDB release 226** for the reported analysis. Set `CHECKM_ENV`, `MAXBIN_ENV`, `DASTOOL_ENV` or `MAPPING_ENV` if their installed prefixes differ from the script defaults. `GTDBTK_DATA_PATH` must point to the GTDB database. Activate the functional environment for Python scripts importing Biopython, NumPy or Matplotlib.
+**`01_fastqc.sh`** — Assesses raw paired-end reads with FastQC.
 
-## Workflow
+**`02_trim.sh`** — Trims adapters and low-quality sequence with Trimmomatic, using a four-base sliding window with minimum average Phred score 30 and a minimum length of 70 bp. Runs post-trimming FastQC and MultiQC.
 
-### 1. Read processing, co-assembly and corrected binning
+---
 
-The original read-QC, co-assembly and CONCOCT commands remain in `Trimming_QC_scripts/` and `CoAssembly_Binning_Scripts/`. The revised binning steps below replace the original MaxBin2 abundance preparation and downstream bin refinement.
+### 2. Co-assembly and Genome Binning (`CoAssembly_Binning_Scripts/`)
 
-- `07_prepare_maxbin2_fixed_inputs.py`: creates per-sample MaxBin2 abundance inputs from the MetaBAT depth table, matching contig IDs and parsing **tab-separated depth columns**. Contig-header descriptions are not interpreted as abundance fields.
-- `08_run_maxbin2_fixed.sh GROUP`: runs MaxBin2 with a 2,000-bp minimum contig length and probability threshold 0.8.
-- `13_run_metabat2.sh GROUP DEPTH_TSV [NEW_OUTPUT_DIRECTORY]`: runs MetaBAT2 into a fresh directory, avoiding mixtures of old and new bins.
-- `12_prepare_dastool_fixed_inputs.py GROUP`: builds the three scaffold-to-bin maps and rejects duplicate or missing contig assignments.
-- `15_run_dastool_fixed.sh GROUP [OUTPUT_DIRECTORY]`: runs DAS Tool using the three maps, BLASTP, and score threshold 0.6.
+**`01_make_groups.sh`** — Groups trimmed reads by co-assembly group and writes the sample/read manifest. Set `TRIMMED_READ_DIR` and `SAMPLE_METADATA` to the original read and metadata locations.
 
-For each group, prepare MaxBin2 inputs before running it. Prepare the DAS Tool maps after all three binners have finished. The historical paths of the final refined bins are recorded in [`config/refined_bin_sources.tsv`](config/refined_bin_sources.tsv); update them when using new refinement outputs.
+**`02_coassemble.sh`** — Co-assembles each group with MEGAHIT using `meta-large` and a 2,000-bp minimum contig length.
 
-`bbmap_coverage.sh` contains the original BBMap coverage command as a separate optional step. BBMap is a read-mapping/coverage tool, **not** the CheckM completeness/contamination assessment. The revised catalogue abundance analysis below uses Bowtie2 and SAMtools.
+**`03_map_and_depth.sh`** — Maps each sample to its group assembly using BBMap, sorts and indexes BAMs with SAMtools, and calculates per-sample contig depths for binning. FASTA headers are reduced to their first token.
 
-### 2. CheckM, strict quality filtering and dRep
+**`04_metabat2.sh`** — Runs MetaBAT2 with a 2,000-bp minimum contig length. Arguments: `GROUP DEPTH_TSV [NEW_OUTPUT_DIRECTORY]`.
 
-```bash
-# Choose a new directory for a fresh CheckM run.
-CHECKM_RUN="$MORROW_WORKDIR/results/checkm_fixed252_new"
-python "$CODE/scripts/21_prepare_checkm_inputs.py" \
-  --sources "$CODE/config/refined_bin_sources.tsv" --out "$CHECKM_RUN"
-bash "$CODE/scripts/22_checkm_fixed252.sh" "$CHECKM_RUN"
-python "$CODE/scripts/23_prepare_drep_fixed252.py" --checkm-run "$CHECKM_RUN"
+**`05_prepare_maxbin2_inputs.py`** — Creates one MaxBin2 abundance input per sample from tab-separated JGI depth columns, matching contig identifiers. Argument: `--group GROUP`.
 
-DREP_INPUT="$MORROW_WORKDIR/inputs/drep_$(basename "$CHECKM_RUN")_cgt70_conlt10"
-python "$CODE/scripts/24_run_drep_fixed252.py" 99 --input-dir "$DREP_INPUT"
-python "$CODE/scripts/24_run_drep_fixed252.py" 95 --input-dir "$DREP_INPUT"
-python "$CODE/scripts/25_export_drep_fixed252.py" --input-dir "$DREP_INPUT"
-```
+**`06_maxbin2.sh`** — Runs MaxBin2 using the prepared abundance list, minimum contig length 2,000 bp and probability threshold 0.8. Argument: `GROUP`.
 
-When several dRep runs exist, pass the chosen `--ani99-summary` and `--ani95-summary` files to script 25. The runs use fastANI, primary ANI 0.90, minimum alignment coverage 0.30, average-linkage clustering and the supplied CheckM genome information. Strict quality filtering occurs **before** dRep.
+**`07_concoct.sh`** — Splits contigs into 10-kb chunks, calculates chunk coverage, runs CONCOCT, merges chunk assignments and exports bins. Arguments: `GROUP [BAM_DIRECTORY]`.
 
-Outputs under `deliverables/fixed252_cgt70_conlt10/ani99/` and `ani95/` include:
+**`08_prepare_dastool_inputs.py`** — Builds scaffold-to-bin maps from MetaBAT2, MaxBin2 and CONCOCT outputs. Argument: `GROUP`.
 
-- `representatives.tsv` and representative FASTAs;
-- `cluster_membership.tsv` and `cluster_summary.tsv`;
-- `representative_selection_scores.tsv`;
-- `original_mag_to_ani99_representative.tsv` or the ANI95 equivalent, including excluded bins.
+**`09_dastool.sh`** — Refines the three bin sets with DAS Tool, BLASTP and score threshold 0.6. Arguments: `GROUP [OUTPUT_DIRECTORY]`.
 
-`threshold_comparison.tsv` summarizes both thresholds. Scripts 41 and 48 generate catalogue/quality and cluster-summary figures.
+**`10_prepare_checkm_inputs.py`** — Collects the 252 refined bins using `config/refined_bin_sources.tsv`. Specify `--sources` and a fresh `--out` directory.
 
-### 3. Map the 33 individual samples to the ANI99 catalogue
+**`11_checkm.sh`** — Runs CheckM lineage assessment and exports genome quality statistics. Argument: the prepared CheckM run directory.
 
-```bash
-python "$CODE/scripts/26_audit_mapping_inputs.py"
-python "$CODE/scripts/27_build_mapping_reference.py" --expected 126
-bash "$CODE/scripts/28_setup_mapping_index.sh"
-bash "$CODE/scripts/29_map_sample_to_catalogue.sh" MS1
-bash "$CODE/scripts/30_map_remaining_samples.sh"
-```
+**`12_prepare_drep_inputs.py`** — Selects bins with completeness strictly >70% and contamination strictly <10%, giving 152 eligible MAGs in the study. Argument: `--checkm-run PATH`.
 
-The sample manifest is `inputs/fixed252_c50/sample_read_pairs.tsv`. Its directory name is retained for compatibility: it describes the same 33 read pairs/libraries and **does not select the old ≥50% catalogue**. All revised reference, mapping and abundance outputs are under `results/fixed252_cgt70_conlt10/`.
+**`13_drep.py`** — Runs dRep independently at 99% or 95% ANI with fastANI, primary ANI 0.90, minimum alignment coverage 0.30 and average linkage. Arguments: `99` or `95`, plus `--input-dir PATH`.
 
-Mapping is competitive against the combined 126-MAG reference, using Bowtie2 `--very-sensitive --end-to-end --seed 17`. Retained alignments have MAPQ ≥10; SAMtools flag filter `0xF04` excludes unmapped, secondary, QC-failed, duplicate and supplementary alignments. SAMtools coverage provides the per-contig measurements.
+**`14_export_drep.py`** — Exports representatives, cluster membership, selection scores and all-bin-to-representative mappings for both thresholds. The study has 126 representatives at 99% ANI and 87 at 95% ANI.
 
-Aggregate using the contig and base totals of the newly built reference:
+**`15_prepare_mapping_inputs.py`** — Prepares the 33-sample read manifest for competitive catalogue mapping.
 
-```bash
-read -r EXPECTED_CONTIGS EXPECTED_BP < <(python - <<'PY'
-import csv, os
-from pathlib import Path
-p = Path(os.environ['MORROW_WORKDIR']) / 'results/fixed252_cgt70_conlt10/mapping_reference_ani99/representative_genomes.tsv'
-with p.open() as f:
-    rows = list(csv.DictReader(f, delimiter='\t'))
-print(sum(int(r['contig_count']) for r in rows), sum(int(r['fasta_bp']) for r in rows))
-PY
-)
-python "$CODE/scripts/31_aggregate_mag_abundance_ani99.py" \
-  --expected-mags 126 --expected-contigs "$EXPECTED_CONTIGS" --expected-bp "$EXPECTED_BP"
-python "$CODE/scripts/export_mag_sample_coverage.py"
-```
+**`16_build_mapping_reference.py`** — Combines the 126 ANI99 representatives with unique contig identifiers and records contig-to-MAG mappings. Argument: `--expected 126`.
 
-The long-form table contains **126 × 33 = 4,158 MAG–sample records**. Depth and breadth are length-weighted over the assembled MAG sequence. RPKM is `mapped read alignments × 10^9 / (MAG length in bp × input read mates)`. It is not a percentage. Relative depth within the catalogue uses a different denominator: the sum of MAG mean depths in that sample. See [measurement definitions](docs/measurements.md).
+**`17_mapping_index.sh`** — Builds the Bowtie2 index for the combined ANI99 catalogue.
 
-### 4. Taxonomy, RNA genes and manuscript tables/figures
+**`18_map_sample_to_catalogue.sh`** — Maps one sample using Bowtie2 very-sensitive end-to-end alignment, filters alignments at MAPQ ≥10 and flag mask `0xF04`, and calculates SAMtools coverage. Argument: a sample ID such as `MS1`.
 
-| Scripts | Output/purpose |
-|---|---|
-| `43_run_gtdbtk_all252.sh` | GTDB-Tk classification and placement of all 252 bins |
-| `44_build_itol_all252.py`–`47_make_itol_annotations.py` | Tree export, domain-tree joining, display labels and annotation datasets |
-| `51_itol_phylum_label_colors.py`–`53_fix_itol_domain_colors.py` | Figure 2 iTOL label/range and quality/domain styling |
-| `49_build_mag_catalogue_tables.py` | All-bin and ANI99 catalogue metadata tables |
-| `50_rna_and_catalogue_tables.py` | Domain-aware barrnap and tRNAscan-SE analysis, then catalogue tables with RNA results |
-| `42a_table1.py` | Table 1 from read, assembly and bin metadata |
-| `42b_figure2b.py --gtdb-run PATH` | Figure 2B from the selected GTDB-Tk run |
-| `42c_figure2c.py` | Figure 2C |
+**`19_map_remaining_samples.sh`** — Runs the preceding mapping script for samples without completed outputs.
 
-Run 49 before 50. Script 50 can be launched with `bash "$CODE/scripts/50_run_rna_and_tables.sh"` in the configured RNA environment. Table 1 requires the original assembly FASTAs and QUAST reports, including the SG group aliases handled in the script. Joined bacterial/archaeal trees are display composites; their joining node is not an inferred cross-domain evolutionary relationship.
+**`20_aggregate_mag_abundance.py`** — Aggregates contig coverage into MAG-level depth, breadth and abundance. Supply `--expected-mags 126`, `--expected-contigs` and `--expected-bp` from the generated reference manifest.
 
-### 5. General functional annotation
+**`21_export_mag_sample_coverage.py`** — Exports the supplementary MAG × sample table, including mean depth, breadth, RPKM and relative depth within the catalogue. RPKM uses mapped read alignments × 10^9 / (MAG length × input read mates); it is not a percentage.
 
-The annotation input is **all 152 quality-eligible MAGs**, with summaries available for either dereplicated representative set.
+**`22_kraken2_group.sh`** — Classifies pooled group reads using Kraken2, confidence 0.05 and minimum hit groups 2. Set `KRAKEN2_DB` to the study database.
 
-```bash
-bash "$CODE/scripts/55_download_eggnog_database.sh"
-# For exact reproduction, reuse the archived KOfam snapshot from the study.
-# This command downloads the currently available snapshot into a new directory:
-bash "$CODE/scripts/56_download_kofam_database.sh" "$MORROW_WORKDIR/databases/kofam_new"
+**`23_bbmap_group_coverage.sh`** — Optional BBMap group-reference coverage command, distinct from the competitive ANI99 catalogue mapping. Arguments: `reference.fa R1.fq.gz R2.fq.gz output_prefix`.
 
-conda run --no-capture-output -p "$MORROW_WORKDIR/envs/morrow_functional" \
-  python "$CODE/scripts/57_predict_genes.py"
-# Update path_aliases.json to select the new gene-prediction and KOfam directories.
-bash "$CODE/scripts/58_run_eggnog.sh"
-bash "$CODE/scripts/59_run_kofamscan.sh"
-# Select the new KOfam result directory in path_aliases.json before summarizing.
-python "$CODE/scripts/60_summarize_kofam.py"
-```
+**`24_download_eggnog_database.sh`** — Downloads the eggNOG-mapper database used for functional annotation (5.0.2).
 
-Prodigal uses single-genome mode and each MAG's CheckM-reported translation table. Gene IDs remain linked to their source MAG and contig. Protein FASTA, nucleotide CDS, GFF and `gene_to_mag.tsv` are retained. The reported run predicted 588,414 genes.
+**`25_download_kofam_database.sh`** — Downloads KOfam profiles and the KO list into the requested directory. Reuse the study snapshot when reproducing the reported results.
 
-The eggNOG-mapper analysis uses database 5.0.2. KOfam accepted assignments are kept separate from reported hits below the KO-specific threshold; unthresholded hits are not promoted to accepted calls. The study KOfam snapshot includes `K28504` for AmoA. A new database download is not guaranteed to reproduce the October 2026 database contents.
+**`26_predict_genes.py`** — Predicts genes in all 152 eligible MAGs using Prodigal single-genome mode and each MAG’s CheckM translation table. Exports protein FASTA, CDS, GFF and gene-to-MAG mapping.
 
-`69_functional_overview_ani99.py` creates the primary ANI99 functional overview; `69_functional_overview.py` retains the ANI95 comparison.
+**`27_eggnog.sh`** — Runs eggNOG-mapper on the predicted proteins.
 
-### 6. AOA validation and Figure 3
+**`28_kofamscan.sh`** — Runs KofamScan against the selected profile database.
 
-Scripts 61–68 prepare candidate evidence, attach GTDB taxonomy, search reference proteins, and infer the **AmoA protein tree**. KOfam screening and the reference-supported candidate evidence remain separate. Detection supports a gene prediction, not an experimental demonstration of activity. No comammox conclusion is implied by the screening outputs.
+**`29_summarize_kofam.py`** — Separates threshold-passing KO assignments from other reported hits and summarizes annotation coverage.
 
-The Figure 3 genome tree and its annotations use these scripts:
+---
 
-| Stage | Scripts |
-|---|---|
-| Select archaeal genomes and build gene-evidence datasets | `prepare_aoa_heatmap_tree.py`, `extract_aoa_heatmap_evidence.py`, `check_aoa_BC_references.py`, `export_aoa_itol.py` |
-| Assess the six reference genomes consistently | `download_aoa_reference_genomes.py`, `predict_aoa_reference_genes.py`, `search_aoa_reference_panel.py`, `export_aoa_reference_heatmap.py` |
-| Infer the ar53 marker tree with support | `prepare_marker_alignment.py`, `run_marker_bootstrap.sh` |
-| Retain ANI99 representatives and matching annotation rows | `prune_figure3.py` |
-| Prepare amoA lineage evidence and strip | `prepare_aoa_lineage_references.py`, `align_aoa_lineage_queries.py`, `place_aoa_lineage_queries.py`, `export_aoa_lineage_strip.py`, `make_figure3_lineage_strip.py` |
-| Group-mean RPKM heatmap | `make_figure3_group_rpkm.py` |
+### 3. Phylogenetic Tree Construction (`Tree_Script/`)
 
-The **ar53 genome tree is distinct from the AmoA gene tree**. The marker-tree script selects the 36 study genomes and six references from the existing GTDB ar53 alignment, removes columns uninformative across the selection, and runs IQ-TREE ModelFinder with 1,000 ultrafast bootstrap replicates. The supplied [`config/figure3_taxa_and_quality.tsv`](config/figure3_taxa_and_quality.tsv) identifies those 42 starting tips. The published representative subset has 25 study MAGs plus six references. Pruning preserves retained pairwise branch distances and clears support on collapsed internal edges.
+**`01_gtdbtk.sh`** — Classifies all 252 bins with GTDB-Tk and GTDB release 226. Set `GTDBTK_DATA_PATH`.
 
-Example:
+**`02_build_domain_trees.py`** — Exports bacterial and archaeal trees and their MAG membership from the selected GTDB-Tk results.
 
-```bash
-# Set AR53_MSA to the existing GTDB ar53 alignment containing the selected references.
-bash "$CODE/scripts/run_marker_bootstrap.sh" "$AR53_MSA" \
-  "$CODE/config/figure3_taxa_and_quality.tsv" "$MORROW_WORKDIR/results/figure3_marker_tree_new"
-python "$CODE/scripts/prune_figure3.py" \
-  --tree "$MORROW_WORKDIR/results/figure3_marker_tree_new/figure3_ar53.treefile" \
-  --mapping "$MORROW_WORKDIR/deliverables/fixed252_cgt70_conlt10/ani99/original_mag_to_ani99_representative.tsv" \
-  --out "$MORROW_WORKDIR/results/figure3_pruned_new"
-# Add --dataset FILE for each tab-separated iTOL annotation to prune with the tree.
-python "$CODE/scripts/make_figure3_group_rpkm.py" --coverage "$COVERAGE_TSV"
-```
+**`03_join_domain_trees.py`** — Joins the bacterial and archaeal trees for Figure 2 display. The joining node is a display convention, not an inferred cross-domain evolutionary relationship.
 
-The RPKM heatmap uses the arithmetic mean across the individual samples in each of 12 groups, including zeros, displayed as `log10(1 + mean RPKM)`. Reference genomes were not included in the sample-mapping catalogue; their abundance cells remain unassessed, not zero. Gene-evidence annotations distinguish supported long/non-partial predictions, partial predictions, not detected and not assessed.
+**`04_shorten_tree_labels.py`** — Creates concise display labels and retains a mapping to the original MAG IDs.
 
-## Reproduction and validation
+**`05_prepare_amo_candidates.py`** — Extracts candidate AmoA/PmoA genes and sequence-length information from annotation results.
 
-The revised scripts omit repetitive run-status, timing and host logging, installation checks and resource reports. Biological input checks and small manifests used by downstream scripts remain. External programs may produce their own logs, and file-identity tables remain where they connect pipeline stages.
+**`06_attach_candidate_taxonomy.py`** — Links candidate genes and the annotated MAG set to GTDB taxonomy.
 
-The scripts are study-specific. Data, reference databases and the historical analysis outputs are not bundled here. Configure their locations before running; numerical results are not hardcoded substitutes for analyses. Known study counts are used to catch incorrect input sets.
+**`07_extract_nitrification_panel.py`** — Collects gene-level evidence for the nitrification panel, keeping accepted and below-threshold KOfam hits distinct.
 
-```bash
-python -m unittest discover -s "$CODE/tests" -v
-python -m compileall -q "$CODE/scripts"
-for script in "$CODE"/scripts/*.sh; do bash -n "$script"; done
-```
+**`08_reference_amo_search.py`** — Searches reference AmoA/PmoA proteins against all predicted study proteins.
 
-The tests exercise strict QC boundaries, dRep/export/reference file compatibility using a mock dRep process, length-weighted coverage, duplicate rejection and group averaging with zeros. They do not replace rerunning the scientific tools on the HPC inputs. The cleaned RPKM and tree-pruning scripts were also checked against the supplied study coverage table and ar53 tree.
+**`09_prepare_aoa_validation.py`** — Summarizes archaeal AmoA candidates and separates long predictions, partial predictions and short fragments.
 
-The existing `Trimming_QC_scripts/`, `CoAssembly_Binning_Scripts/`, `Tree_Script/` and `Figure_Scripts/` folders preserve the initial-submission code for reference. Use the revised scripts above for the new catalogue, mapping, functional analysis and figures; do not mix the initial and revised MAG sets.
+**`10_align_amoA.py`** — Aligns the long AmoA candidates and eight reference proteins with MAFFT.
+
+**`11_amoA_iqtree.py`** — Infers the AmoA protein tree with IQ-TREE model selection and branch support.
+
+**`12_prepare_aoa_heatmap_tree.py`** — Selects the 36 study archaeal MAGs used before ANI99 pruning and collects the tree and gene-evidence inputs.
+
+**`13_extract_aoa_heatmap_evidence.py`** — Extracts evidence for amoA, amoB, amoC, amt, glnA and PII.
+
+**`14_check_aoa_BC_references.py`** — Compares AmoB and AmoC candidates with archaeal reference proteins.
+
+**`15_download_aoa_reference_genomes.py`** — Downloads the six reference genome assemblies selected from the GTDB tree.
+
+**`16_predict_aoa_reference_genes.py`** — Predicts protein-coding genes for the six reference genomes.
+
+**`17_search_aoa_reference_panel.py`** — Assesses the same gene panel in the reference genomes.
+
+**`18_prepare_marker_alignment.py`** — Extracts the selected study MAGs and references from the existing GTDB ar53 alignment.
+
+**`19_marker_bootstrap.sh`** — Builds the ar53 genome tree with IQ-TREE ModelFinder and 1,000 ultrafast bootstrap replicates. Arguments: `AR53_MSA TAXA_TSV OUTPUT_DIRECTORY`. Calls the preceding alignment script.
+
+**`20_prepare_aoa_lineage_references.py`** — Prepares the published amoA lineage reference framework and sequence metadata.
+
+**`21_align_aoa_lineage_queries.py`** — Adds study and reference-genome amoA queries to the fixed reference alignment using MAFFT.
+
+**`22_place_aoa_lineage_queries.py`** — Fits the reference model with RAxML-NG and places queries with EPA-ng while preserving the reference topology.
+
+---
+
+### 4. Figure and Table Generation (`Figure_Scripts/`)
+
+**`01_catalogue_quality_figures.py`** — Plots catalogue recovery and genome-quality summaries.
+
+**`02_drep_cluster_figures.py`** — Plots dereplication cluster sizes and representative relationships.
+
+**`03_table1.py`** — Compiles read, assembly and bin recovery statistics for Table 1 using the sample manifest, assembly FASTAs, QUAST and quality results.
+
+**`04_figure2b.py`** — Plots MAG taxonomy for Figure 2B. Specify the selected GTDB-Tk output using `--gtdb-run PATH`.
+
+**`05_figure2c.py`** — Plots genome GC content and length for Figure 2C.
+
+**`06_figure2_itol_annotations.py`** — Creates phylum strips and colored ranges with black labels, the domain strip, and completeness/contamination gradients for the combined 252-bin tree.
+
+**`07_mag_catalogue_tables.py`** — Builds the all-bin and ANI99 representative metadata tables.
+
+**`08_rna_and_catalogue_tables.py`** — Runs domain-aware Barrnap and tRNAscan-SE assessments and updates the catalogue tables with RNA results. Run the preceding catalogue-table script first.
+
+**`09_run_rna_and_tables.sh`** — Launches the preceding RNA/table script in the configured RNA conda environment.
+
+**`10_functional_overview.py`** — Plots annotation coverage and COG-category summaries. Use `--ani 99` for 126 representatives or `--ani 95` for 87 representatives; default is 99.
+
+**`11_amoA_itol.py`** — Exports the AmoA protein tree and associated iTOL labels.
+
+**`12_aoa_genome_itol.py`** — Exports the archaeal genome tree and the study MAG gene-evidence annotations.
+
+**`13_aoa_reference_heatmap.py`** — Adds the assessed reference genomes to the gene-evidence heatmap.
+
+**`14_prune_figure3.py`** — Retains ANI99 representatives and reference tips, subsets matching iTOL datasets and preserves retained pairwise branch distances. Supports `--tree`, `--mapping`, `--out` and repeated `--dataset` arguments.
+
+**`15_export_aoa_lineage_strip.py`** — Summarizes placement evidence and exports lineage annotations.
+
+**`16_figure3_lineage_strip.py`** — Exports the supplied Figure 3 lineage display strip.
+
+**`17_figure3_group_rpkm.py`** — Creates the 12-group RPKM heatmap using arithmetic means across samples, including zeros, displayed as log10(1 + mean RPKM). Reference genomes remain unassessed. Argument: `--coverage PATH`.
+
+**`18_supplementary_kraken_mag_comparison.R`** — Retains the original supplementary phylum-level comparison of Kraken2 read profiles and MAG taxonomy. Set its input paths to the intended result set.
+
+## Citation
+
+If you use these scripts or data, please cite:
+
+> Nguyen, V. D., Gao, C., Gardner, C., Wang, Z., Margenot, A. J., Huang, L.* & Ahn, T.-H.* Metagenome-Assembled Genomes from the Historic Morrow Plots Reveal Management-Associated Dominance of Archaeal Ammonia Oxidizers.
