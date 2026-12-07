@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+/envs/
+/results/
+/databases/
+/tmp/
+/logs/
+*.bam
+*.bai
+*.fq.gz
+*.fastq.gz
