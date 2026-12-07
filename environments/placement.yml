@@ -1,0 +1,8 @@
+name: morrow_placement
+channels: [conda-forge, bioconda]
+dependencies:
+  - python
+  - biopython
+  - raxml-ng=1.2.2
+  - epa-ng
+  - mafft=7.526

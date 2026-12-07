@@ -1,0 +1,19 @@
+name: morrow_functional
+channels: [conda-forge, bioconda]
+dependencies:
+  - python=3.11
+  - prodigal=2.6.3
+  - hmmer
+  - diamond
+  - blast
+  - kofamscan=1.3.0
+  - parallel
+  - mafft=7.526
+  - iqtree=2.4.0
+  - biopython
+  - pandas
+  - numpy
+  - matplotlib
+  - openpyxl
+  - requests
+  - wget

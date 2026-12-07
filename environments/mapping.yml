@@ -1,0 +1,6 @@
+name: morrow_mapping
+channels: [conda-forge, bioconda]
+dependencies:
+  - bowtie2
+  - samtools
+  - python

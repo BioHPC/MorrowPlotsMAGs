@@ -1,0 +1,6 @@
+name: morrow_rna
+channels: [conda-forge, bioconda]
+dependencies:
+  - python=3.12
+  - barrnap=0.9
+  - trnascan-se=2.0.12

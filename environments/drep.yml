@@ -1,0 +1,7 @@
+name: morrow_drep
+channels: [conda-forge, bioconda]
+dependencies:
+  - drep=3.5.0
+  - checkm-genome=1.2.5
+  - fastani
+  - mash
