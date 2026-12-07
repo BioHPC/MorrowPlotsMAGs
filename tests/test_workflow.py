@@ -14,8 +14,8 @@ import sys
 import tempfile
 import unittest
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS / "config"))
 
 
 def load(name):
@@ -42,7 +42,7 @@ def read_table(path):
 
 class WorkflowTests(unittest.TestCase):
     def test_length_weighted_coverage_and_duplicate_rejection(self):
-        module = load("31_aggregate_mag_abundance_ani99.py")
+        module = load("CoAssembly_Binning_Scripts/20_aggregate_mag_abundance.py")
         header = "#rname\tstartpos\tendpos\tnumreads\tcovbases\tcoverage\tmeandepth\tmeanbaseq\tmeanmapq\n"
         rows = "c1\t1\t100\t2\t50\t50\t2\t30\t40\nc2\t1\t300\t6\t300\t100\t4\t30\t40\n"
         with tempfile.TemporaryDirectory() as tmp:
@@ -110,7 +110,7 @@ class WorkflowTests(unittest.TestCase):
                     text=True,
                 )
 
-            run("23_prepare_drep_fixed252.py", "--checkm-run", checkm)
+            run("CoAssembly_Binning_Scripts/12_prepare_drep_inputs.py", "--checkm-run", checkm)
             inputs = root / "inputs/drep_checkm_test_cgt70_conlt10"
             eligible = read_table(inputs / "eligible_mags.tsv")
             self.assertEqual(len(eligible), 152)
@@ -136,14 +136,14 @@ for p in genomes[:n]:shutil.copyfile(p,reps/p.name)
             tool.chmod(0o755)
             for ani in (99, 95):
                 run(
-                    "24_run_drep_fixed252.py",
+                    "CoAssembly_Binning_Scripts/13_drep.py",
                     ani,
                     "--input-dir",
                     inputs,
                     "--env-prefix",
                     tool.parent.parent,
                 )
-            run("25_export_drep_fixed252.py", "--input-dir", inputs)
+            run("CoAssembly_Binning_Scripts/14_export_drep.py", "--input-dir", inputs)
             export = root / "deliverables/fixed252_cgt70_conlt10"
             self.assertEqual(len(read_table(export / "ani99/representatives.tsv")), 126)
             self.assertEqual(len(read_table(export / "ani95/representatives.tsv")), 87)
@@ -155,7 +155,7 @@ for p in genomes[:n]:shutil.copyfile(p,reps/p.name)
                 ),
                 252,
             )
-            run("27_build_mapping_reference.py", "--expected", 126)
+            run("CoAssembly_Binning_Scripts/16_build_mapping_reference.py", "--expected", 126)
             reference = root / "results/fixed252_cgt70_conlt10/mapping_reference_ani99"
             contigs = read_table(reference / "contig_to_mag.tsv")
             self.assertEqual(len(contigs), 126)
@@ -163,7 +163,7 @@ for p in genomes[:n]:shutil.copyfile(p,reps/p.name)
             self.assertEqual(len({r["reference_contig_id"] for r in contigs}), 126)
 
     def test_group_rpkm_includes_zeros_and_leaves_references_unassessed(self):
-        module = load("make_figure3_group_rpkm.py")
+        module = load("Figure_Scripts/17_figure3_group_rpkm.py")
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             data = []
@@ -185,7 +185,7 @@ for p in genomes[:n]:shutil.copyfile(p,reps/p.name)
             subprocess.run(
                 [
                     sys.executable,
-                    str(SCRIPTS / "make_figure3_group_rpkm.py"),
+                    str(SCRIPTS / "Figure_Scripts/17_figure3_group_rpkm.py"),
                     "--coverage",
                     str(source),
                     "--out",
